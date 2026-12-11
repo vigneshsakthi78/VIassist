@@ -117,12 +117,14 @@ public class RagConfig {
     @Bean
     ContentRetriever contentRetriever(
             EmbeddingStore<TextSegment> embeddingStore, EmbeddingModel embeddingModel) {
-        return EmbeddingStoreContentRetriever.builder()
+        ContentRetriever embeddingRetriever = EmbeddingStoreContentRetriever.builder()
                 .embeddingStore(embeddingStore)
                 .embeddingModel(embeddingModel)
-                .maxResults(3)
-                .minScore(0.35)
+                .maxResults(2)
+                .minScore(0.40)
                 .build();
+        // Skip/caches Gemini query embeddings for faster chat turns
+        return new FastContentRetriever(embeddingRetriever);
     }
 
     @Bean

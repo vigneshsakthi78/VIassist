@@ -18,16 +18,17 @@ langchain4j:
   google-ai-gemini:
     chat-model:
       api-key: ${GEMINI_API_KEY}
-      model-name: ${GEMINI_MODEL:gemini-3.6-flash}
+      # Flash-lite is materially faster for chat; override with GEMINI_MODEL if needed
+      model-name: ${GEMINI_MODEL:gemini-2.0-flash-lite}
       temperature: 0.2
-      max-output-tokens: 2048
-      max-retries: 2
+      max-output-tokens: ${GEMINI_MAX_OUTPUT_TOKENS:1024}
+      max-retries: 1
       log-requests-and-responses: false
     embedding-model:
       api-key: ${GEMINI_API_KEY}
       # text-embedding-004 is not available on Gemini API v1beta embedContent
       model-name: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001}
-      max-retries: 2
+      max-retries: 1
       log-requests-and-responses: false
 
 rag:

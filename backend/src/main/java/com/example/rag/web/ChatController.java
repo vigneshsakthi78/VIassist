@@ -69,13 +69,19 @@ public class ChatController {
         }
 
         Exception last = null;
-        // Single attempt on quota errors — retries burn the free-tier allowance faster.
+        long started = System.nanoTime();
+        // One retry only for transient non-quota failures; avoid burning free-tier quota.
         for (int attempt = 1; attempt <= 2; attempt++) {
             try {
                 String modelMessage = documentIndex.enrich(userMessage);
+                boolean docLookup = modelMessage != null && modelMessage.contains("Document lookup instruction:");
                 String answer = image == null
                         ? assistant.chat(modelMessage)
                         : assistant.chatWithImage(modelMessage, image);
+                long elapsedMs = (System.nanoTime() - started) / 1_000_000L;
+                log.info("Chat ok in {} ms (attempt={}, image={}, docLookup={}, answerChars={})",
+                        elapsedMs, attempt, image != null, docLookup,
+                        answer == null ? 0 : answer.length());
                 String learnQuestion = image == null
                         ? userMessage
                         : "[User attached a screenshot] " + userMessage;
@@ -93,7 +99,7 @@ public class ChatController {
                 }
                 if (attempt < 2) {
                     try {
-                        Thread.sleep(1000L);
+                        Thread.sleep(250L);
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
                         break;
@@ -167,6 +173,7 @@ public class ChatController {
         if (bytes.length > MAX_IMAGE_BYTES) {
             throw new IllegalArgumentException("Image is too large. Use a cropped screenshot under 4 MB.");
         }
-        return ImageContent.from(raw, mime, ImageContent.DetailLevel.HIGH);
+        // LOW detail is much faster for screenshot coaching than HIGH
+        return ImageContent.from(raw, mime, ImageContent.DetailLevel.LOW);
     }
 }
