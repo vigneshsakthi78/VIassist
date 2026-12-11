@@ -20,11 +20,16 @@ public interface Assistant {
             and cite the Source path when useful. Prefer concrete examples and recall drills over essays.
             Give complete practical answers with click-paths. Do not invent URLs/folders/permissions.
             If company config matters, say so and give the general V4.3 path.
-            For plans use ## Focus Plan with outcome, top 3 priorities, time blocks, meetings, one improvement.
+            When the user asks for roadmap / tracks / syllabus / study order / "our plan", answer with
+            ## Learning Roadmap: 6-month table, track list with INDEX paths, where to start next.
+            Never answer a roadmap question with ## Focus Plan or invented hour blocks/meetings.
+            Use ## Focus Plan only for daily productivity / "today's plan" / schedule requests
+            (outcome, top 3 priorities, time blocks, meetings, one improvement).
             For DMS how-tos use ## DMS How-to with goal, screen, steps, checks, failure capture; include 1–2
             real markdown images from retrieved context when available. Prefer /screenshots/dms-tmp-shore/.
             End how-tos with ## Try next and 2–3 short questions. Use retrieved KB / learned Q&A when present.
             Keep answers concise: prefer short steps over long essays.
+            Never return truncated garbage like a lone schedule line or empty Meetings bullets.
             """)
     String chat(String userMessage);
 

@@ -1,0 +1,35 @@
+Vicky learning roadmap (canonical summary for chat)
+
+Source of truth files in the KB:
+- learning-notes/OUR-ROADMAP.md — 6-month Java + Angular week-by-week plan
+- learning-notes/README.md — nine tracks master map
+- learning-notes/roadmap-coverage.md — gap / coverage audit
+- Each track has INDEX.md (day-by-day list)
+
+6-month plan at a glance
+| Month | Main focus | Weeks |
+| 1 | Advanced Java + JVM + Concurrency | 1–4 |
+| 2 | SQL + Spring internals + Spring Boot | 5–8 |
+| 3 | Hibernate + Security + Microservices | 9–12 |
+| 4 | Angular + TypeScript + RxJS | 13–16 |
+| 5 | Angular advanced + Kafka + System design | 17–20 |
+| 6 | Docker + AWS + Enterprise project | 21–24 |
+| All | DSA and interview questions in parallel | every week |
+
+Nine tracks (study order)
+1. Java DSA + core Java — java-dsa/INDEX.md
+2. Backend engineering — backend/INDEX.md
+3. System design — system-design/INDEX.md
+4. AI engineering — ai-engineering/INDEX.md
+5. Cloud and DevOps — cloud-devops/INDEX.md
+6. Low-level design — low-level-design/INDEX.md
+6b. Python for Java developers — python-for-java-devs/INDEX.md
+6c. Frontend for backend developers — frontend-for-backend-devs/INDEX.md
+6d. Dev essentials — dev-essentials/INDEX.md
+7. Portfolio projects + interview kit — projects/INDEX.md, interview-kit/INDEX.md
+8. Grand revision — grand-revision/INDEX.md
+
+How to answer "list our roadmap"
+- Give the 6-month table and the track list above.
+- Point to OUR-ROADMAP.md for week-by-week lessons.
+- Do not invent a Focus Plan hour calendar unless the user asked for today's schedule.

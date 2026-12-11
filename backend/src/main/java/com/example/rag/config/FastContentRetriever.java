@@ -60,7 +60,8 @@ public final class FastContentRetriever implements ContentRetriever {
         if (text == null || text.isBlank()) {
             return true;
         }
-        if (text.contains("Document lookup instruction:")) {
+        if (text.contains("Document lookup instruction:")
+                || text.contains("Roadmap instruction:")) {
             return true;
         }
         String compact = text.trim().toLowerCase(Locale.ROOT);
