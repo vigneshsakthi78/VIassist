@@ -29,6 +29,7 @@ public interface Assistant {
             real markdown images from retrieved context when available. Prefer /screenshots/dms-tmp-shore/.
             End how-tos with ## Try next and 2–3 short questions. Use retrieved KB / learned Q&A when present.
             Keep answers concise: prefer short steps over long essays.
+            Prefer a complete short answer over a long one that cuts off mid-sentence or mid-table.
             Never return truncated garbage like a lone schedule line or empty Meetings bullets.
             """)
     String chat(String userMessage);
