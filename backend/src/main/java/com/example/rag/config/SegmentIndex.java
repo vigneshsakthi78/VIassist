@@ -14,7 +14,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * In-memory segments plus a token inverted index for O(candidates) keyword retrieval.
+ * Compact in-memory keyword index. Stores truncated snippets only (no per-segment token sets)
+ * so Render free-tier heap can hold Shore docs + slim learning pack.
  */
 @Component
 public class SegmentIndex {
@@ -25,6 +26,8 @@ public class SegmentIndex {
             "where", "how", "can", "you", "please", "about", "into", "your", "are", "is",
             "a", "an", "of", "to", "in", "on", "or", "be", "do", "me", "my", "we", "us",
             "it", "as", "by", "at", "if", "so", "not", "no", "yes", "all", "any");
+    /** Keep only what retrieval may return to Gemini. */
+    private static final int STORE_CHARS = 1600;
 
     private volatile IndexState state = IndexState.EMPTY;
 
@@ -34,21 +37,28 @@ public class SegmentIndex {
             return;
         }
 
-        List<IndexedSegment> indexed = new ArrayList<>(next.size());
+        List<TextSegment> stored = new ArrayList<>(Math.min(next.size(), 2048));
         Map<String, List<Integer>> inverted = new HashMap<>();
         int i = 0;
         for (TextSegment segment : next) {
             if (segment == null || segment.text() == null || segment.text().isBlank()) {
                 continue;
             }
-            Set<String> tokens = tokenize(segment.text());
-            indexed.add(new IndexedSegment(segment, tokens));
+            String snippet = truncate(segment.text(), STORE_CHARS);
+            Set<String> tokens = tokenize(snippet);
+            if (tokens.isEmpty()) {
+                continue;
+            }
+            stored.add(TextSegment.from(snippet));
             for (String token : tokens) {
                 inverted.computeIfAbsent(token, k -> new ArrayList<>()).add(i);
             }
             i++;
+            if (stored.size() >= 1500) {
+                break;
+            }
         }
-        Map<String, int[]> frozen = new HashMap<>(inverted.size());
+        Map<String, int[]> frozen = new HashMap<>(Math.max(16, inverted.size()));
         for (Map.Entry<String, List<Integer>> e : inverted.entrySet()) {
             List<Integer> ids = e.getValue();
             int[] arr = new int[ids.size()];
@@ -57,18 +67,15 @@ public class SegmentIndex {
             }
             frozen.put(e.getKey(), arr);
         }
-        state = new IndexState(List.copyOf(indexed), Map.copyOf(frozen));
+        state = new IndexState(List.copyOf(stored), Map.copyOf(frozen));
     }
 
-    /** Rebuild inverted index including newly learned chat segments. */
     public synchronized void addAll(Collection<TextSegment> next) {
         if (next == null || next.isEmpty()) {
             return;
         }
         List<TextSegment> merged = new ArrayList<>(state.segments().size() + next.size());
-        for (IndexedSegment indexed : state.segments()) {
-            merged.add(indexed.segment());
-        }
+        merged.addAll(state.segments());
         merged.addAll(next);
         replaceAll(merged);
     }
@@ -96,10 +103,15 @@ public class SegmentIndex {
         return out;
     }
 
-    public record IndexedSegment(TextSegment segment, Set<String> tokens) {
+    private static String truncate(String text, int max) {
+        String trimmed = text.trim();
+        if (trimmed.length() <= max) {
+            return trimmed;
+        }
+        return trimmed.substring(0, max);
     }
 
-    public record IndexState(List<IndexedSegment> segments, Map<String, int[]> inverted) {
+    public record IndexState(List<TextSegment> segments, Map<String, int[]> inverted) {
         static final IndexState EMPTY = new IndexState(List.of(), Map.of());
     }
 }

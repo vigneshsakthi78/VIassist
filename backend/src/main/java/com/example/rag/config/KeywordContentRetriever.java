@@ -1,7 +1,6 @@
 package com.example.rag.config;
 
 import com.example.rag.config.SegmentIndex.IndexState;
-import com.example.rag.config.SegmentIndex.IndexedSegment;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.rag.content.Content;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
@@ -12,7 +11,9 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -22,7 +23,6 @@ import java.util.Set;
 public final class KeywordContentRetriever implements ContentRetriever {
 
     private static final Logger log = LoggerFactory.getLogger(KeywordContentRetriever.class);
-    /** Cap prompt bloat so Gemini stays fast even when a hit is a long day-note chunk. */
     private static final int MAX_SNIPPET_CHARS = 1400;
 
     private final SegmentIndex segmentIndex;
@@ -37,10 +37,9 @@ public final class KeywordContentRetriever implements ContentRetriever {
     public List<Content> retrieve(Query query) {
         String text = query == null || query.text() == null ? "" : query.text();
         Set<String> tokens = SegmentIndex.tokenize(text);
-        // "road map" (two words) must also match "roadmap" in OUR-ROADMAP.md
-        if (text.toLowerCase(java.util.Locale.ROOT).contains("road")
-                && text.toLowerCase(java.util.Locale.ROOT).contains("map")) {
-            tokens = new java.util.HashSet<>(tokens);
+        String lower = text.toLowerCase(Locale.ROOT);
+        if (lower.contains("road") && lower.contains("map")) {
+            tokens = new HashSet<>(tokens);
             tokens.add("roadmap");
         }
         if (tokens.isEmpty()) {
@@ -70,11 +69,10 @@ public final class KeywordContentRetriever implements ContentRetriever {
             if (hits <= 0) {
                 continue;
             }
-            IndexedSegment indexed = state.segments().get(e.getKey());
+            TextSegment segment = state.segments().get(e.getKey());
             double score = (hits / (double) tokens.size()) * 10.0 + hits;
-            score += Math.min(2.0, hits / (double) Math.max(8, indexed.tokens().size()) * 2.0);
-            score += sourceBoost(indexed.segment().text());
-            scored.add(new Scored(indexed.segment(), score));
+            score += sourceBoost(segment.text());
+            scored.add(new Scored(segment, score));
         }
         scored.sort(Comparator.comparingDouble(Scored::score).reversed());
 
@@ -92,7 +90,9 @@ public final class KeywordContentRetriever implements ContentRetriever {
         if (segmentText == null) {
             return 0;
         }
-        String head = segmentText.length() > 240 ? segmentText.substring(0, 240).toLowerCase() : segmentText.toLowerCase();
+        String head = segmentText.length() > 240
+                ? segmentText.substring(0, 240).toLowerCase(Locale.ROOT)
+                : segmentText.toLowerCase(Locale.ROOT);
         if (head.contains("our-roadmap") || head.contains("49-vicky-learning-roadmap")) {
             return 8.0;
         }

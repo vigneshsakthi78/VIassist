@@ -28,6 +28,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Configuration
@@ -36,8 +37,11 @@ public class RagConfig {
 
     private static final Logger log = LoggerFactory.getLogger(RagConfig.class);
 
-    private static final int CHUNK_SIZE = 3500;
-    private static final int CHUNK_OVERLAP = 120;
+    private static final int CHUNK_SIZE = 2800;
+    private static final int CHUNK_OVERLAP = 80;
+    /** Cap each learning-note body so huge roadmaps do not explode heap. */
+    private static final int MAX_LEARNING_NOTE_CHARS = 20_000;
+    private static final int MAX_DOC_CHARS = 40_000;
 
     @Bean
     ApplicationRunner segmentIndexRunner(SegmentIndex segmentIndex, RagProperties properties) {
@@ -46,14 +50,13 @@ public class RagConfig {
             if (!started.compareAndSet(false, true)) {
                 return;
             }
-            if (segmentIndex.size() > 0) {
-                log.info("Local keyword segment index already ready ({} segments).", segmentIndex.size());
-                return;
-            }
             try {
                 int count = buildSegmentIndex(segmentIndex, properties);
                 log.info("Local keyword segment index ready ({} segments). Chat path skips Gemini embeddings.",
                         count);
+            } catch (OutOfMemoryError oom) {
+                log.error("Segment index OOM — serving with empty KB. Slim learning-notes pack required.", oom);
+                System.gc();
             } catch (Exception e) {
                 log.error("Segment index build failed: {}", e.getMessage(), e);
             }
@@ -61,11 +64,9 @@ public class RagConfig {
     }
 
     @Bean
-    ContentRetriever contentRetriever(SegmentIndex segmentIndex, RagProperties properties) throws IOException {
-        if (segmentIndex.size() == 0) {
-            buildSegmentIndex(segmentIndex, properties);
-        }
-        // 2 short snippets keep Gemini prompts small (main chat latency lever after retrieval).
+    ContentRetriever contentRetriever(SegmentIndex segmentIndex) {
+        // Do not build the index here — that blocked Tomcat and OOMed Render free tier.
+        // ApplicationRunner fills SegmentIndex after the port is bound.
         return new FastContentRetriever(new KeywordContentRetriever(segmentIndex, 2));
     }
 
@@ -99,6 +100,7 @@ public class RagConfig {
         for (Document document : documents) {
             segments.addAll(splitter.split(document));
         }
+        log.info("Split into {} raw segments before compact index", segments.size());
         segmentIndex.replaceAll(segments);
         return segmentIndex.size();
     }
@@ -107,9 +109,10 @@ public class RagConfig {
         List<Document> documents = new ArrayList<>();
         PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
 
-        // Always load packaged Shore/DMS docs + Vicky learning-notes pack.
-        documents.addAll(loadClasspathDocs(resolver, "classpath:docs/*", "docs"));
-        documents.addAll(loadClasspathDocs(resolver, "classpath*:learning-notes/**/*.md", "learning-notes"));
+        documents.addAll(loadClasspathDocs(resolver, "classpath:docs/*", "docs", MAX_DOC_CHARS, false));
+        documents.addAll(loadClasspathDocs(
+                resolver, "classpath*:learning-notes/**/*.md", "learning-notes",
+                MAX_LEARNING_NOTE_CHARS, true));
 
         String docsPath = properties.getDocsPath();
         if (docsPath != null && !docsPath.isBlank()) {
@@ -145,11 +148,26 @@ public class RagConfig {
     private List<Document> loadClasspathDocs(
             PathMatchingResourcePatternResolver resolver,
             String pattern,
-            String label) throws IOException {
+            String label,
+            int maxChars,
+            boolean learningNotesFilter) throws IOException {
         List<Document> documents = new ArrayList<>();
+        int skipped = 0;
         Resource[] resources = resolver.getResources(pattern);
         for (Resource resource : resources) {
             if (!resource.isReadable() || resource.getFilename() == null) {
+                continue;
+            }
+            String source;
+            try {
+                source = resource.getURI().toString();
+            } catch (Exception e) {
+                source = resource.getFilename();
+            }
+            int idx = source.indexOf(label + "/");
+            String relative = idx >= 0 ? source.substring(idx) : resource.getFilename();
+            if (learningNotesFilter && !includeLearningNote(relative)) {
+                skipped++;
                 continue;
             }
             try (InputStream in = resource.getInputStream()) {
@@ -157,13 +175,41 @@ public class RagConfig {
                 if (text.isBlank()) {
                     continue;
                 }
-                String source = resource.getURI().toString();
-                int idx = source.indexOf(label + "/");
-                String relative = idx >= 0 ? source.substring(idx) : resource.getFilename();
+                if (text.length() > maxChars) {
+                    text = text.substring(0, maxChars) + "\n…";
+                }
                 documents.add(Document.from("Source: " + relative + "\n\n" + text));
             }
         }
-        log.info("Loaded {} document(s) from classpath pattern {} ({})", documents.size(), pattern, label);
+        log.info("Loaded {} document(s) from {} (skipped {})", documents.size(), label, skipped);
         return documents;
+    }
+
+    /**
+     * Render-safe filter: indexes, roadmaps, revision summaries — not full day notes.
+     */
+    static boolean includeLearningNote(String relativePath) {
+        if (relativePath == null) {
+            return false;
+        }
+        String lower = relativePath.toLowerCase(Locale.ROOT).replace('\\', '/');
+        String name = lower.substring(lower.lastIndexOf('/') + 1);
+        if (name.startsWith("day-") || name.contains("practice") || name.contains("problem-bank")) {
+            return false;
+        }
+        if (name.equals("index.md") || name.equals("readme.md")
+                || name.equals("our-roadmap.md") || name.equals("roadmap-coverage.md")) {
+            return true;
+        }
+        if (lower.contains("/revision/")) {
+            return name.contains("master")
+                    || name.contains("revision-plan")
+                    || name.contains("flashcards")
+                    || name.contains("weak-spots")
+                    || name.contains("scenarios")
+                    || name.contains("cheatsheet")
+                    || name.contains("cheat-sheet");
+        }
+        return false;
     }
 }

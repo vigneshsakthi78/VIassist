@@ -1,11 +1,10 @@
-<#
+﻿<#
 .SYNOPSIS
-  Import Vicky learning-notes into the API classpath knowledge pack.
+  Import a Render-safe learning-notes pack into the API classpath.
 
 .DESCRIPTION
-  Copies curated Markdown (indexes, day notes, revision kits, roadmaps) into
-  backend/src/main/resources/learning-notes/. Skips scratch, practice-problems,
-  problem banks, mocks, and quizzes to keep the deployable pack smaller.
+  Copies only indexes, roadmaps, and revision summaries — not full day notes.
+  Full day-note packs (~30MB+) OOM the free Render heap when building SegmentIndex.
 
 .PARAMETER Source
   Root of learning-notes (folder that contains README.md and track dirs).
@@ -37,15 +36,17 @@ function Should-Copy([System.IO.FileInfo] $file, [string] $sourceRoot) {
     $name = $file.Name.ToLowerInvariant()
 
     if ($lowerRel -match '(^|\\)scratch(\\|$)') { return $false }
-    if ($name -match 'practice-problems') { return $false }
+    if ($name -match 'practice') { return $false }
     if ($lowerRel -match '(^|\\)problem-bank(\\|$)' -or $lowerRel -match '(^|\\)sql-problem-bank(\\|$)') { return $false }
-    if ($name -match '^mock-\d' -or $name -match '^quiz-\d') { return $false }
+    if ($name -match '^mock-\d' -or $name -match '^quiz-\d' -or $name -match '^day-') { return $false }
     if ($file.Extension -ne '.md') { return $false }
 
     if ($name -in @('index.md', 'readme.md', 'our-roadmap.md', 'roadmap-coverage.md')) { return $true }
-    if ($lowerRel -match '(^|\\)revision(\\|$)') { return $true }
-    if ($name -match '^day-\d') { return $true }
-    if ($name -match 'master-sheet|scenarios|flashcards|revision-plan|weak-spots') { return $true }
+    if ($lowerRel -match '(^|\\)revision(\\|$)') {
+        if ($name -match 'master|revision-plan|flashcards|weak-spots|scenarios|cheatsheet|cheat-sheet') {
+            return $true
+        }
+    }
     return $false
 }
 
@@ -65,6 +66,6 @@ Get-ChildItem -Path $sourceRoot -Recurse -File -Filter '*.md' | ForEach-Object {
     $bytes += $_.Length
 }
 
-Write-Host "Imported $copied markdown files ($([math]::Round($bytes/1MB, 1)) MB)"
+Write-Host "Imported $copied markdown files ($([math]::Round($bytes/1MB, 2)) MB) [slim pack: indexes/roadmaps/revision only]"
 Write-Host "Destination: $dest"
 Write-Host "Next: rebuild/redeploy the API so SegmentIndex loads classpath:learning-notes/**"
