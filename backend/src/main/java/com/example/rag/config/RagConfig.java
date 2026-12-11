@@ -36,14 +36,18 @@ public class RagConfig {
 
     private static final Logger log = LoggerFactory.getLogger(RagConfig.class);
 
-    private static final int CHUNK_SIZE = 2500;
-    private static final int CHUNK_OVERLAP = 200;
+    private static final int CHUNK_SIZE = 3500;
+    private static final int CHUNK_OVERLAP = 120;
 
     @Bean
     ApplicationRunner segmentIndexRunner(SegmentIndex segmentIndex, RagProperties properties) {
         AtomicBoolean started = new AtomicBoolean(false);
         return args -> {
             if (!started.compareAndSet(false, true)) {
+                return;
+            }
+            if (segmentIndex.size() > 0) {
+                log.info("Local keyword segment index already ready ({} segments).", segmentIndex.size());
                 return;
             }
             try {
@@ -61,6 +65,7 @@ public class RagConfig {
         if (segmentIndex.size() == 0) {
             buildSegmentIndex(segmentIndex, properties);
         }
+        // 2 short snippets keep Gemini prompts small (main chat latency lever after retrieval).
         return new FastContentRetriever(new KeywordContentRetriever(segmentIndex, 2));
     }
 

@@ -1,5 +1,7 @@
 package com.example.rag.config;
 
+import com.example.rag.config.SegmentIndex.IndexState;
+import com.example.rag.config.SegmentIndex.IndexedSegment;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.rag.content.Content;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
@@ -9,23 +11,19 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 /**
- * Local keyword / token-overlap retrieval. Avoids a Gemini embedding API call on every chat.
+ * Inverted-index keyword retrieval. Avoids scanning/tokenizing every segment per chat.
  */
 public final class KeywordContentRetriever implements ContentRetriever {
 
     private static final Logger log = LoggerFactory.getLogger(KeywordContentRetriever.class);
-    private static final Pattern TOKEN = Pattern.compile("[a-z0-9]{2,}");
-    private static final Set<String> STOP = Set.of(
-            "the", "and", "for", "with", "that", "this", "from", "have", "what", "when",
-            "where", "how", "can", "you", "please", "about", "into", "your", "are", "is",
-            "a", "an", "of", "to", "in", "on", "or", "be", "do", "me", "my", "we", "us");
+    /** Cap prompt bloat so Gemini stays fast even when a hit is a long day-note chunk. */
+    private static final int MAX_SNIPPET_CHARS = 1400;
 
     private final SegmentIndex segmentIndex;
     private final int maxResults;
@@ -38,64 +36,61 @@ public final class KeywordContentRetriever implements ContentRetriever {
     @Override
     public List<Content> retrieve(Query query) {
         String text = query == null || query.text() == null ? "" : query.text();
-        Set<String> tokens = tokens(text);
+        Set<String> tokens = SegmentIndex.tokenize(text);
         if (tokens.isEmpty()) {
             return List.of();
         }
 
         long t0 = System.nanoTime();
-        List<Scored> scored = new ArrayList<>();
-        for (TextSegment segment : segmentIndex.snapshot()) {
-            if (segment == null || segment.text() == null || segment.text().isBlank()) {
+        IndexState state = segmentIndex.snapshotState();
+        if (state.segments().isEmpty()) {
+            return List.of();
+        }
+
+        Map<Integer, Integer> hitCounts = new HashMap<>();
+        for (String token : tokens) {
+            int[] postings = state.inverted().get(token);
+            if (postings == null) {
                 continue;
             }
-            double score = score(tokens, segment.text());
-            if (score > 0) {
-                scored.add(new Scored(segment, score));
+            for (int id : postings) {
+                hitCounts.merge(id, 1, Integer::sum);
             }
+        }
+
+        List<Scored> scored = new ArrayList<>(hitCounts.size());
+        for (Map.Entry<Integer, Integer> e : hitCounts.entrySet()) {
+            int hits = e.getValue();
+            if (hits <= 0) {
+                continue;
+            }
+            IndexedSegment indexed = state.segments().get(e.getKey());
+            double score = (hits / (double) tokens.size()) * 10.0 + hits;
+            // Prefer denser segments when hit counts tie
+            score += Math.min(2.0, hits / (double) Math.max(8, indexed.tokens().size()) * 2.0);
+            scored.add(new Scored(indexed.segment(), score));
         }
         scored.sort(Comparator.comparingDouble(Scored::score).reversed());
 
         List<Content> out = new ArrayList<>(maxResults);
         for (int i = 0; i < scored.size() && out.size() < maxResults; i++) {
-            out.add(Content.from(scored.get(i).segment()));
+            out.add(Content.from(TextSegment.from(snippet(scored.get(i).segment().text()))));
         }
         long ms = (System.nanoTime() - t0) / 1_000_000L;
-        log.info("Keyword retrieve {} hit(s) from {} segments in {} ms", out.size(), segmentIndex.size(), ms);
+        log.info("Keyword retrieve {} hit(s) from {} candidates / {} segments in {} ms",
+                out.size(), hitCounts.size(), state.segments().size(), ms);
         return out;
     }
 
-    private static double score(Set<String> queryTokens, String segmentText) {
-        Set<String> segmentTokens = tokens(segmentText);
-        if (segmentTokens.isEmpty()) {
-            return 0;
+    private static String snippet(String text) {
+        if (text == null) {
+            return "";
         }
-        int hits = 0;
-        for (String token : queryTokens) {
-            if (segmentTokens.contains(token)) {
-                hits++;
-            }
+        String trimmed = text.trim();
+        if (trimmed.length() <= MAX_SNIPPET_CHARS) {
+            return trimmed;
         }
-        if (hits == 0) {
-            return 0;
-        }
-        // Prefer denser overlap; slight boost for more absolute hits
-        return (hits / (double) queryTokens.size()) * 10.0 + hits;
-    }
-
-    private static Set<String> tokens(String text) {
-        Set<String> out = new HashSet<>();
-        if (text == null || text.isBlank()) {
-            return out;
-        }
-        var matcher = TOKEN.matcher(text.toLowerCase(Locale.ROOT));
-        while (matcher.find()) {
-            String token = matcher.group();
-            if (!STOP.contains(token)) {
-                out.add(token);
-            }
-        }
-        return out;
+        return trimmed.substring(0, MAX_SNIPPET_CHARS) + "\n…";
     }
 
     private record Scored(TextSegment segment, double score) {
