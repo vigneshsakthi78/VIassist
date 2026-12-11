@@ -3,6 +3,7 @@ package com.example.rag.web;
 import com.example.rag.Assistant;
 import com.example.rag.docindex.DocumentIndex;
 import com.example.rag.learning.ChatLearningService;
+import com.example.rag.learning.LearningNotesDetailEnricher;
 import com.example.rag.learning.LearningRoadmapEnricher;
 import com.example.rag.web.dto.ChatRequest;
 import com.example.rag.web.dto.ChatResponse;
@@ -37,21 +38,26 @@ public class ChatController {
     private final ChatLearningService chatLearningService;
     private final DocumentIndex documentIndex;
     private final LearningRoadmapEnricher learningRoadmapEnricher;
+    private final LearningNotesDetailEnricher learningNotesDetailEnricher;
 
     public ChatController(
             Assistant assistant,
             ChatLearningService chatLearningService,
             DocumentIndex documentIndex,
-            LearningRoadmapEnricher learningRoadmapEnricher) {
+            LearningRoadmapEnricher learningRoadmapEnricher,
+            LearningNotesDetailEnricher learningNotesDetailEnricher) {
         this.assistant = assistant;
         this.chatLearningService = chatLearningService;
         this.documentIndex = documentIndex;
         this.learningRoadmapEnricher = learningRoadmapEnricher;
+        this.learningNotesDetailEnricher = learningNotesDetailEnricher;
     }
 
     @GetMapping("/health")
     public Map<String, String> health() {
-        return Map.of("status", "ok");
+        return Map.of(
+                "status", "ok",
+                "lessonNotes", String.valueOf(learningNotesDetailEnricher.size()));
     }
 
     @PostMapping("/chat")
@@ -80,15 +86,17 @@ public class ChatController {
         // One retry only for transient non-quota failures; avoid burning free-tier quota.
         for (int attempt = 1; attempt <= 2; attempt++) {
             try {
-                String modelMessage = learningRoadmapEnricher.enrich(documentIndex.enrich(userMessage));
+                String modelMessage = learningNotesDetailEnricher.enrich(
+                        learningRoadmapEnricher.enrich(documentIndex.enrich(userMessage)));
                 boolean docLookup = modelMessage != null && modelMessage.contains("Document lookup instruction:");
                 boolean roadmap = modelMessage != null && modelMessage.contains("Roadmap instruction:");
+                boolean lesson = modelMessage != null && modelMessage.contains("Lesson note instruction:");
                 String answer = image == null
                         ? assistant.chat(modelMessage)
                         : assistant.chatWithImage(modelMessage, image);
                 long elapsedMs = (System.nanoTime() - started) / 1_000_000L;
-                log.info("Chat ok in {} ms (attempt={}, image={}, docLookup={}, roadmap={}, answerChars={})",
-                        elapsedMs, attempt, image != null, docLookup, roadmap,
+                log.info("Chat ok in {} ms (attempt={}, image={}, docLookup={}, roadmap={}, lesson={}, answerChars={})",
+                        elapsedMs, attempt, image != null, docLookup, roadmap, lesson,
                         answer == null ? 0 : answer.length());
                 String learnQuestion = image == null
                         ? userMessage

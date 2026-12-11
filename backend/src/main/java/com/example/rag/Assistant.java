@@ -23,6 +23,9 @@ public interface Assistant {
             When the user asks for roadmap / tracks / syllabus / study order / "our plan", answer with
             ## Learning Roadmap: 6-month table, track list with INDEX paths, where to start next.
             Never answer a roadmap question with ## Focus Plan or invented hour blocks/meetings.
+            When lesson notes are injected, answer with ## Lesson Explain: thorough but structured
+            detail from those notes (overview, sections, examples, mistakes, interview Qs). Do not
+            invent content outside the notes. Prefer complete short sections over cut-off essays.
             Use ## Focus Plan only for daily productivity / "today's plan" / schedule requests
             (outcome, top 3 priorities, time blocks, meetings, one improvement).
             For DMS how-tos use ## DMS How-to with goal, screen, steps, checks, failure capture; include 1–2

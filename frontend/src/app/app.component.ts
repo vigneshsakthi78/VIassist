@@ -45,12 +45,12 @@ export class AppComponent implements OnDestroy {
     {
       role: 'assistant',
       text:
-        'Hi, I am Vicky Assist — coach for your learning-notes pack (6-month Java + Angular roadmap) plus MACK DMS Shore how-tos.\n\n' +
-        'Best asks right now: roadmap, tracks, Module 1 JVM, Spring/SQL revision — or attach a DMS screenshot.\n\n' +
+        'Hi, I am Vicky Assist — I teach from your full learning-notes (day lessons on demand) plus MACK DMS Shore how-tos.\n\n' +
+        'Ask for detailed explanations (JVM, Spring, SQL, DSA…). I pull the matching day note and walk it through.\n\n' +
         '## Try next\n' +
         '- List out our roadmap\n' +
-        '- Explain Module 1 JVM internals and memory\n' +
-        '- What are the nine learning tracks?',
+        '- Explain Module 1 JVM internals and memory in detail\n' +
+        '- Teach ConcurrentHashMap from my backend notes',
     },
   ];
   draft = '';
