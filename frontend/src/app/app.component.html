@@ -2,8 +2,8 @@
   <div class="hero-media" role="img" aria-label="Cargo ship at sea"></div>
   <div class="hero-copy">
     <p class="brand">Vicky Assist</p>
-    <h1>Enterprise productivity + DMS coach</h1>
-    <p class="lede">Screenshot how-tos, paste a screen for help, and learning from your chats over time.</p>
+    <h1>Your learning roadmap + DMS coach</h1>
+    <p class="lede">Ask for the 6-month plan, JVM/Spring tracks, revision kits — or paste a DMS screenshot for how-tos.</p>
   </div>
 </header>
 
@@ -71,7 +71,7 @@
             <span class="role">Vicky Assist</span>
             <span class="response-time" title="Time since you sent the prompt">{{ formatResponseTime(elapsedMs) }}</span>
           </div>
-          <p>Building a practical playbook…</p>
+          <p>Pulling from your learning notes…</p>
         </article>
       }
 
@@ -130,7 +130,7 @@
           [(ngModel)]="draft"
           (keydown)="onKeydown($event)"
           (paste)="onPaste($event)"
-          placeholder="Ask, or paste / attach a DMS screenshot"
+          placeholder="e.g. list our roadmap · Module 1 JVM · attach a DMS screenshot"
           [disabled]="loading"
         ></textarea>
         <button type="submit" class="send-btn" [disabled]="!canSend">Ask</button>
