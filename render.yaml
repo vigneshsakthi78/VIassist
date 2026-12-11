@@ -11,7 +11,7 @@ services:
       - key: GEMINI_MODEL
         value: gemini-2.0-flash-lite
       - key: GEMINI_MAX_OUTPUT_TOKENS
-        value: "1024"
+        value: "768"
       - key: GEMINI_EMBEDDING_MODEL
         value: gemini-embedding-001
       - key: RAG_CORS_ORIGINS

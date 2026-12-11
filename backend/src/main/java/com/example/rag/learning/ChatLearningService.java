@@ -1,11 +1,8 @@
 package com.example.rag.learning;
 
+import com.example.rag.config.SegmentIndex;
 import dev.langchain4j.data.document.Document;
 import dev.langchain4j.data.document.splitter.DocumentSplitters;
-import dev.langchain4j.data.segment.TextSegment;
-import dev.langchain4j.model.embedding.EmbeddingModel;
-import dev.langchain4j.store.embedding.EmbeddingStoreIngestor;
-import dev.langchain4j.store.embedding.inmemory.InMemoryEmbeddingStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -23,7 +20,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Persists Q&A pairs from live chat and embeds them so the assistant improves over time.
+ * Persists Q&A pairs from live chat into the local keyword segment index (no Gemini embed calls).
  */
 @Service
 public class ChatLearningService {
@@ -33,19 +30,15 @@ public class ChatLearningService {
     private static final int CHUNK_OVERLAP = 200;
     private static final int MIN_ANSWER_CHARS = 80;
 
-    private final InMemoryEmbeddingStore<TextSegment> embeddingStore;
-    private final EmbeddingModel embeddingModel;
+    private final SegmentIndex segmentIndex;
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "chat-learn");
         t.setDaemon(true);
         return t;
     });
 
-    public ChatLearningService(
-            InMemoryEmbeddingStore<TextSegment> embeddingStore,
-            EmbeddingModel embeddingModel) {
-        this.embeddingStore = embeddingStore;
-        this.embeddingModel = embeddingModel;
+    public ChatLearningService(SegmentIndex segmentIndex) {
+        this.segmentIndex = segmentIndex;
     }
 
     public void learnAsync(String question, String answer) {
@@ -86,24 +79,8 @@ public class ChatLearningService {
                 StandardOpenOption.CREATE, StandardOpenOption.APPEND);
 
         Document document = Document.from(block);
-        EmbeddingStoreIngestor.builder()
-                .embeddingStore(embeddingStore)
-                .embeddingModel(embeddingModel)
-                .documentSplitter(DocumentSplitters.recursive(CHUNK_SIZE, CHUNK_OVERLAP))
-                .build()
-                .ingest(document);
-
-        Path storePath = storeFile();
-        try {
-            Path storeParent = storePath.getParent();
-            if (storeParent != null) {
-                Files.createDirectories(storeParent);
-            }
-            embeddingStore.serializeToFile(storePath);
-        } catch (Exception e) {
-            log.debug("Could not refresh embedding cache after learn: {}", e.getMessage());
-        }
-        log.info("Learned from chat Q&A (store size now {}, file {})", embeddingStore.size(), file);
+        segmentIndex.addAll(DocumentSplitters.recursive(CHUNK_SIZE, CHUNK_OVERLAP).split(document));
+        log.info("Learned from chat Q&A (segment index size now {}, file {})", segmentIndex.size(), file);
     }
 
     public List<Document> loadLearnedDocuments() {
@@ -132,10 +109,6 @@ public class ChatLearningService {
         return DataPaths.learnedChatFile();
     }
 
-    private static Path storeFile() {
-        return DataPaths.embeddingStoreFile();
-    }
-
     private static boolean isDuplicateQuestion(Path file, String normalizedQuestion) throws IOException {
         if (!Files.isRegularFile(file) || normalizedQuestion.isEmpty()) {
             return false;
@@ -151,7 +124,6 @@ public class ChatLearningService {
             if (normalizedExisting.equals(normalizedQuestion)) {
                 return true;
             }
-            // Near-duplicate: one question fully contains the other (min length guard)
             if (normalizedQuestion.length() >= 12 && normalizedExisting.length() >= 12
                     && (normalizedQuestion.contains(normalizedExisting)
                     || normalizedExisting.contains(normalizedQuestion))) {

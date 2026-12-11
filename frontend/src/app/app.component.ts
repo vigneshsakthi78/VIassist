@@ -37,6 +37,10 @@ export class AppComponent implements OnDestroy {
   @ViewChild('thread') threadRef?: ElementRef<HTMLElement>;
   @ViewChild('fileInput') fileInputRef?: ElementRef<HTMLInputElement>;
 
+  /** Keep Render free-tier API warm (cold starts alone are often 10–20s). */
+  private keepAliveHandle: ReturnType<typeof setInterval> | null = null;
+  private static readonly KEEP_ALIVE_MS = 8 * 60 * 1000;
+
   messages: ChatMessage[] = [
     {
       role: 'assistant',
@@ -60,11 +64,28 @@ export class AppComponent implements OnDestroy {
   private responseStartedAt = 0;
   private elapsedTimer: ReturnType<typeof setInterval> | null = null;
 
+  constructor() {
+    this.pingApi();
+    this.keepAliveHandle = setInterval(() => this.pingApi(), AppComponent.KEEP_ALIVE_MS);
+  }
+
   ngOnDestroy(): void {
     this.stopResponseTimer();
     if (this.copyResetHandle) {
       clearTimeout(this.copyResetHandle);
     }
+    if (this.keepAliveHandle) {
+      clearInterval(this.keepAliveHandle);
+      this.keepAliveHandle = null;
+    }
+  }
+
+  private pingApi(): void {
+    const base = (environment.apiBaseUrl || '').replace(/\/$/, '');
+    const url = `${base}/api/health`;
+    void fetch(url, { method: 'GET', cache: 'no-store' }).catch(() => {
+      /* ignore warm-up failures */
+    });
   }
 
   formatResponseTime(ms: number): string {

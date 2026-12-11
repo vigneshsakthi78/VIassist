@@ -13,15 +13,14 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Speeds up chat by:
- * 1) Skipping Gemini query-embedding when the prompt already carries document lookup payload
- *    or is a trivial greeting.
- * 2) Caching recent retrieval results for identical questions.
+ * Chat-path retrieval wrapper:
+ * 1) Skip retrieval for document-lookup payloads and trivial greetings
+ * 2) Cache recent retrieval results
  */
 public final class FastContentRetriever implements ContentRetriever {
 
     private static final Logger log = LoggerFactory.getLogger(FastContentRetriever.class);
-    private static final int CACHE_MAX = 64;
+    private static final int CACHE_MAX = 128;
 
     private final ContentRetriever delegate;
     private final Map<String, List<Content>> cache = Collections.synchronizedMap(
@@ -40,7 +39,7 @@ public final class FastContentRetriever implements ContentRetriever {
     public List<Content> retrieve(Query query) {
         String text = query == null || query.text() == null ? "" : query.text();
         if (shouldSkipRetrieval(text)) {
-            log.debug("Skip embedding retrieval for fast-path prompt ({} chars)", text.length());
+            log.debug("Skip retrieval for fast-path prompt ({} chars)", text.length());
             return List.of();
         }
 
@@ -51,10 +50,7 @@ public final class FastContentRetriever implements ContentRetriever {
             return cached;
         }
 
-        long t0 = System.nanoTime();
         List<Content> contents = delegate.retrieve(query);
-        long ms = (System.nanoTime() - t0) / 1_000_000L;
-        log.info("RAG retrieve {} hit(s) in {} ms", contents == null ? 0 : contents.size(), ms);
         List<Content> safe = contents == null ? List.of() : List.copyOf(contents);
         cache.put(key, safe);
         return safe;
