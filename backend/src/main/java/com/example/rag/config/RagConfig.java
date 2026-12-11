@@ -100,27 +100,20 @@ public class RagConfig {
 
     private List<Document> loadDocuments(RagProperties properties) throws IOException {
         List<Document> documents = new ArrayList<>();
+        PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
+
+        // Always load packaged Shore/DMS docs + Vicky learning-notes pack.
+        documents.addAll(loadClasspathDocs(resolver, "classpath:docs/*", "docs"));
+        documents.addAll(loadClasspathDocs(resolver, "classpath*:learning-notes/**/*.md", "learning-notes"));
+
         String docsPath = properties.getDocsPath();
         if (docsPath != null && !docsPath.isBlank()) {
             Path path = Paths.get(docsPath);
             if (!Files.isDirectory(path)) {
                 throw new IllegalArgumentException("rag.docs-path is not a directory: " + path.toAbsolutePath());
             }
-            log.info("Loading documents from filesystem: {}", path.toAbsolutePath());
-            documents.addAll(FileSystemDocumentLoader.loadDocuments(path));
-        } else {
-            log.info("Loading documents from classpath:/docs");
-            PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
-            Resource[] resources = resolver.getResources("classpath:docs/*");
-            for (Resource resource : resources) {
-                if (!resource.isReadable() || resource.getFilename() == null) {
-                    continue;
-                }
-                try (InputStream in = resource.getInputStream()) {
-                    String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-                    documents.add(Document.from(text));
-                }
-            }
+            log.info("Loading extra documents from filesystem: {}", path.toAbsolutePath());
+            documents.addAll(FileSystemDocumentLoader.loadDocumentsRecursively(path));
         }
 
         Path learned = ChatLearningService.learnedFile();
@@ -139,7 +132,33 @@ public class RagConfig {
                 log.info("Included {} learned chat document(s) from {}", added, learned);
             }
         }
-        log.info("Durable data dir: {} (learned={})", DataPaths.dataDir(), DataPaths.learnedChatFile());
+        log.info("Loaded {} KB document(s). Durable data dir: {} (learned={})",
+                documents.size(), DataPaths.dataDir(), DataPaths.learnedChatFile());
+        return documents;
+    }
+
+    private List<Document> loadClasspathDocs(
+            PathMatchingResourcePatternResolver resolver,
+            String pattern,
+            String label) throws IOException {
+        List<Document> documents = new ArrayList<>();
+        Resource[] resources = resolver.getResources(pattern);
+        for (Resource resource : resources) {
+            if (!resource.isReadable() || resource.getFilename() == null) {
+                continue;
+            }
+            try (InputStream in = resource.getInputStream()) {
+                String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                if (text.isBlank()) {
+                    continue;
+                }
+                String source = resource.getURI().toString();
+                int idx = source.indexOf(label + "/");
+                String relative = idx >= 0 ? source.substring(idx) : resource.getFilename();
+                documents.add(Document.from("Source: " + relative + "\n\n" + text));
+            }
+        }
+        log.info("Loaded {} document(s) from classpath pattern {} ({})", documents.size(), pattern, label);
         return documents;
     }
 }
